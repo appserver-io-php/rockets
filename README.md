@@ -39,7 +39,8 @@ ob_end_clean(); // the text above
 
 $server = rockets_socket(AF_INET, SOCK_STREAM, SOL_TCP);
 rockets_setsockopt($server, SOL_SOCKET, SO_REUSEADDR, 1);
-if (rockets_bind($server, $argv[1] ?? '127.0.0.1', $argv[2] ?? 5556) < 0 || rockets_listen($server) < 0) {
+if (rockets_bind($server, $argv[1] ?? '127.0.0.1', $argv[2] ?? 5556) < 0
+ || rockets_listen($server) < 0) {
     exit(socket_strerror(rockets_errno()) . "\n");
 }
 rockets_set_blocking($server, false);
@@ -55,7 +56,8 @@ while (true) {
             continue;
         }
         if (is_string($request = rockets_recv($fd, 8192)) && $request !== '') {
-            rockets_send($fd, "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n");
+            rockets_send($fd, "HTTP/1.1 200 OK\r\nConnection: close\r\n"
+                . "Content-Type: text/plain; charset=utf-8\r\n\r\n");
             rockets_sendfile($fd, __FILE__);
         }
         rockets_close($fd);
@@ -115,7 +117,7 @@ $ssl = rockets_SSL_new($ctx);
 rockets_SSL_set_fd($ssl, $fd);
 if (rockets_SSL_accept($ssl) === 0) {
     $request = rockets_SSL_read($ssl);
-    rockets_SSL_write($ssl, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 8\r\n\r\nrockets\n");
+    rockets_SSL_write($ssl, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nrockets\n");
     rockets_SSL_shutdown($ssl);
 }
 rockets_SSL_free($ssl);
@@ -128,7 +130,7 @@ insist on post-quantum key exchange.
 ## One port, many threads
 
 A descriptor is only a number, so all threads can accept connections from the same socket. Each one keeps its own connections in its own
-poller. There is nothing to share, and nothing to lock.
+poller. There is nothing to share, and nothing to lock. A TLS context can be used by all of them.
 
 ```mermaid
 flowchart LR
@@ -139,7 +141,6 @@ flowchart LR
     T1 --> A["its connections"]
     T2 --> B["its connections"]
     T3 --> D["its connections"]
-    X["one TLS context"] -.-> T1 & T2 & T3
 ```
 
 [`examples/https.php`](examples/https.php) is such a server for HTTPS with keep-alive, [`examples/rockets.php`](examples/rockets.php) the
