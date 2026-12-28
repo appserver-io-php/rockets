@@ -25,87 +25,76 @@
 #ifndef PHP_ROCKETS_H
 #define PHP_ROCKETS_H
 
-extern zend_module_entry rockets_module_entry;
-#define phpext_rockets_ptr &rockets_module_entry
-
-#define ROCKETS_NAME "${php.ext.name}"
-#define ROCKETS_VERSION "${release.version}"
-
-#ifdef PHP_WIN32
-#    define PHP_ROCKETS_API __declspec(dllexport)
-#elif defined(__GNUC__) && __GNUC__ >= 4
-#    define PHP_ROCKETS_API __attribute__ ((visibility("default")))
-#else
-#    define PHP_ROCKETS_API
-#endif
-
-
-#if PHP_VERSION_ID >= 50300
-# define AS_SAPI_HEADER_OP_DC   , sapi_header_op_enum op
-# define AS_SAPI_HEADER_OP_CC   , op
-#else
-# define AS_SAPI_HEADER_OP_DC
-# define AS_SAPI_HEADER_OP_CC
+#ifdef HAVE_CONFIG_H
+# include "config.h"
 #endif
 
 #include "php.h"
-#include "main/SAPI.h"
 
-#include "zend.h"
-#include "zend_API.h"
-#include "zend_execute.h"
-#include "zend_compile.h"
-#include "zend_extensions.h"
+#include <errno.h>
+#include <stdbool.h>
 
-#ifdef ZTS
-#include "TSRM.h"
-#endif
-
-PHP_MINIT_FUNCTION(rockets);
-PHP_MSHUTDOWN_FUNCTION(rockets);
-PHP_RINIT_FUNCTION(rockets);
-PHP_RSHUTDOWN_FUNCTION(rockets);
-PHP_MINFO_FUNCTION(rockets);
-
-PHP_FUNCTION(rockets_test);
-PHP_FUNCTION(rockets_socket);
-PHP_FUNCTION(rockets_bind);
-PHP_FUNCTION(rockets_listen);
-PHP_FUNCTION(rockets_accept);
-PHP_FUNCTION(rockets_close);
-PHP_FUNCTION(rockets_setsockopt);
-PHP_FUNCTION(rockets_getsockopt);
-PHP_FUNCTION(rockets_recv);
-PHP_FUNCTION(rockets_send);
-PHP_FUNCTION(rockets_SSL_new);
-PHP_FUNCTION(rockets_SSL_set_fd);
-PHP_FUNCTION(rockets_SSL_CTX_new);
-PHP_FUNCTION(rockets_SSL_CTX_set_options);
-PHP_FUNCTION(rockets_SSL_CTX_use_certificate_file);
-PHP_FUNCTION(rockets_SSL_CTX_use_PrivateKey_file);
-
-
-ZEND_BEGIN_MODULE_GLOBALS(rockets)
-	unsigned long	counter;
-ZEND_END_MODULE_GLOBALS(rockets)
-
-PHPAPI ZEND_EXTERN_MODULE_GLOBALS(apd)
-
-#ifdef ZTS
-#define ROCKETS_GLOBALS(v) TSRMG(rockets_globals_id, zend_rockets_globals*, v)
-#else
-#define ROCKETS_GLOBALS(v) (rockets_globals.v)
-#endif
-
-#define ROCKETS_TSRMLS_PARAM(param) (param) TSRMLS_CC
-
-#endif    /* PHP_ROCKETS_H */
-
-/*
- * Local variables:
- * tab-width: 4
- * c-basic-offset: 4
- * End:
- * vim600: noet sw=4 ts=4 fdm=marker
- * vim<600: noet sw=4 ts=4
+/* Files:
+ *   rockets.stub.php   the API with its documentation, source of rockets_arginfo.h
+ *   rockets.c          the module and the functions for plain sockets
+ *   poll.c             epoll and kqueue
+ *   ssl.c              TLS with OpenSSL
+ *
+ * Rules:
+ *   - A socket is nothing but its descriptor. There is no object and no table of sockets, so all
+ *     threads can use all of them. Only TLS needs memory of its own, see ssl.c.
+ *   - A system call that fails returns -1 to PHP and leaves its reason in rockets_error.
+ *   - No warnings. Arguments that can never work throw a ValueError.
  */
+
+extern zend_module_entry rockets_module_entry;
+#define phpext_rockets_ptr &rockets_module_entry
+
+#define PHP_ROCKETS_VERSION "1.0.0"
+
+/* errno of the last failure of this thread. errno itself does not survive what the engine does
+ * between two calls. */
+extern _Thread_local int rockets_error;
+
+/* Returns the result of a system call to PHP. */
+#define ROCKETS_RETURN(result) do { \
+		zend_long _result = (zend_long) (result); \
+		if (UNEXPECTED(_result < 0)) { \
+			rockets_error = errno; \
+			_result = -1; \
+		} \
+		RETURN_LONG(_result); \
+	} while (0)
+
+/* System calls take an int, PHP has 64 bit. Without a check 4294967296 would be descriptor 0.
+ * Throws and returns false if the value does not fit. */
+bool rockets_int_error(uint32_t arg);
+
+static zend_always_inline bool rockets_int(zend_long value, uint32_t arg, int *result)
+{
+	*result = (int) value;
+	return EXPECTED(*result == value) || rockets_int_error(arg);
+}
+
+/* Opens a file and determines which part of it has to be sent. *length is 0 for "up to the end" and
+ * never reaches beyond it afterwards. Returns the descriptor, or -1 with rockets_error or an exception. */
+int rockets_open_part(const char *path, zend_long offset, zend_long *length, uint32_t offset_arg);
+
+/* A list of strings as argument, throws if there is anything else in it. */
+bool rockets_strings_only(const HashTable *list, uint32_t arg);
+
+/* poll.c */
+#define ROCKETS_POLL_IN      1
+#define ROCKETS_POLL_OUT     2
+#define ROCKETS_POLL_HUP     4
+#define ROCKETS_POLL_ONESHOT 8
+#define ROCKETS_POLL_EDGE    16
+
+/* ssl.c */
+#ifdef HAVE_ROCKETS_SSL
+bool rockets_ssl_startup(void);
+void rockets_ssl_shutdown(void);
+const char *rockets_ssl_version(void);
+#endif
+
+#endif /* PHP_ROCKETS_H */
