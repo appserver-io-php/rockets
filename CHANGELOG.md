@@ -25,4 +25,5 @@
 * `rockets_setsockopt()` and `rockets_getsockopt()` support timeouts, `SO_RCVTIMEO` and `SO_SNDTIMEO`
 * `rockets_bind()` supports IPv6
 * Documentation, tests, a benchmark, and an example for an HTTPS server
+* `README.md` is a web server that sends itself, and `Dockerfile` starts it
 * Remove the build with Ant, the PECL package, the configuration for Windows and the setting `rockets.test`, that had no effect
