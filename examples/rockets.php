@@ -25,86 +25,42 @@
  * @author      Johann Zelger <jz@appserver.io>
  */
 
-// open server socket
-echo "rockets_socket ";
-var_dump(
-    $serverFd = rockets_socket(AF_INET, SOCK_STREAM, SOL_TCP)
-);
+// A web server with 16 threads that all wait for connections on the same socket.
+// Needs the extensions sockets, rockets and fhreads. Try it with: curl -i http://127.0.0.1:5556/
 
-echo "rockets_bind ";
-// bind server socket to local address and port
-var_dump(
-    rockets_bind($serverFd, '0.0.0.0', 5556, AF_INET)
-);
+const RESPONSE = "HTTP/1.1 200 OK\r\nServer: Rockets/1.0.0\r\nConnection: close\r\nContent-Length: 8\r\n"
+    . "Content-Type: text/html;charset=UTF-8\r\n\r\nrockets\n";
 
-echo "socket get option SO_REUSEADDR";
-var_dump(
-    rockets_getsockopt($serverFd, SOL_SOCKET, SO_REUSEADDR)
-);
-echo "socket get option TCP_NODELAY";
-var_dump(
-    rockets_getsockopt($serverFd, SOL_TCP, TCP_NODELAY)
-);
-
-echo "socket set option ";
-// socket set options
-var_dump(
-    rockets_setsockopt($serverFd, SOL_SOCKET, SO_REUSEADDR, true)
-);
-var_dump(
-    rockets_setsockopt($serverFd, SOL_TCP, TCP_NODELAY, true)
-);
-
-echo "socket get option SO_REUSEADDR";
-var_dump(
-    rockets_getsockopt($serverFd, SOL_SOCKET, SO_REUSEADDR)
-);
-echo "socket get option TCP_NODELAY";
-var_dump(
-    rockets_getsockopt($serverFd, SOL_TCP, TCP_NODELAY)
-);
-
-echo "rockets_listen ";
-// listen for connections with backlog of 1024
-var_dump(
-    rockets_listen($serverFd, 1024)
-);
-
-$httpResponseMessage = <<<EOD
-HTTP/1.1 200 OK
-Server: Rockets/0.1.0
-Connection: close
-Content-Length: 0
-Content-Type: text/html;charset=UTF-8
-
-EOD;
-
-define('HTTP_RESPONSE_MESSAGE', $httpResponseMessage);
+$serverFd = rockets_socket(AF_INET, SOCK_STREAM, SOL_TCP);
+rockets_setsockopt($serverFd, SOL_SOCKET, SO_REUSEADDR, 1);
+rockets_setsockopt($serverFd, SOL_TCP, TCP_NODELAY, 1);
+if (rockets_bind($serverFd, '127.0.0.1', 5556) < 0 || rockets_listen($serverFd, 1024) < 0) {
+    exit("Port 5556 cannot be used\n");
+}
 
 class Acceptor extends Thread
 {
-    public function __construct($fd)
+    public function __construct(private int $fd)
     {
-        $this->fd = $fd;
     }
 
-    public function run()
+    public function run(): void
     {
-        while (1) {
-            var_dump(rockets_test());
-            if ($clientFd = rockets_accept($this->fd)) {
-                rockets_recv($clientFd);
-                var_dump(rockets_send($clientFd, HTTP_RESPONSE_MESSAGE));
-                rockets_close($clientFd);
+        while (true) {
+            $clientFd = rockets_accept($this->fd);
+            if ($clientFd < 0) {
+                continue;
             }
+            rockets_recv($clientFd, 8192);
+            rockets_send($clientFd, RESPONSE);
+            rockets_close($clientFd);
         }
     }
 }
 
 $acceptors = [];
-
 for ($i = 0; $i < 16; $i++) {
-    $acceptor = new Acceptor($serverFd);
-    $acceptor->start();
-    $acceptors[] = $acceptor;
+    $acceptors[$i] = new Acceptor($serverFd);
+    $acceptors[$i]->start();
 }
+echo "http://127.0.0.1:5556/\n";
